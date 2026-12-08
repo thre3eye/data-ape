@@ -1,8 +1,11 @@
 package com.isoplane.dataape.ng;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -23,7 +26,15 @@ import org.bson.types.ObjectId;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.isoplane.dataape.ng.AiQueryService.AiDisabledException;
+import com.isoplane.dataape.ng.AiQueryService.AiQueryException;
+import com.isoplane.dataape.ng.AiQueryService.AiQueryResult;
+import com.isoplane.dataape.ng.AiQueryService.AiQuotaExceededException;
+import com.isoplane.dataape.ng.AiQueryService.SelectClause;
+import com.isoplane.dataape.ng.AiQueryService.SortClause;
+import com.isoplane.dataape.ng.MongoDriver.DADatabaseConnectionException;
 
 class DataApeServerTest {
     @Test
@@ -77,6 +88,7 @@ class DataApeServerTest {
                     "{\"cstr\":\"mongodb://host/example\"}");
             assertEquals(200, connected.statusCode());
             assertTrue(connected.body().contains("\"dbName\":\"example\""));
+            assertFalse(new ObjectMapper().readTree(connected.body()).get("aiEnabled").asBoolean());
             assertEquals(200, request(client, port, "GET", "/tables/example", "").statusCode());
             HttpResponse<String> data = request(client, port, "GET", "/data/example/sample?page=1", "");
             assertEquals(200, data.statusCode());
@@ -228,6 +240,67 @@ class DataApeServerTest {
 
             assertEquals(200, request(client, port, "GET", "/da-theme.css", "").statusCode());
             assertEquals(200, request(client, port, "GET", "/da-store.js", "").statusCode());
+        }
+    }
+
+    @Test
+    void aiQueryRouteReturnsGeneratedQueryAndMapsErrors() throws Exception {
+        var config = new BaseConfiguration();
+        MongoDriver mongo = mock(MongoDriver.class);
+        AiQueryService ai = mock(AiQueryService.class);
+        var db = new MongoDriver.DbDescription();
+        db.name = "example";
+        db.tables = List.of();
+        when(mongo.connect(anyString(), anyString())).thenReturn(db);
+        when(ai.isEnabled()).thenReturn(true);
+
+        Map<String, String> fieldMap = Map.of("symbol", "string", "price", "double");
+        when(mongo.getFieldMap(anyString(), eq("example"), eq("sample")))
+                .thenThrow(new DADatabaseConnectionException("DB not connected"))
+                .thenReturn(fieldMap);
+        when(ai.generateQuery(eq("example"), eq("sample"), eq(fieldMap), eq("find AAP")))
+                .thenReturn(new AiQueryResult(
+                        List.of(new SelectClause("symbol", "eq", "AAP"), new SelectClause("price", "exst", null)),
+                        List.of(new SortClause("price", "-1")),
+                        "Filter symbol = AAP where price exists"));
+        when(ai.generateQuery(eq("example"), eq("sample"), eq(fieldMap), eq("quota")))
+                .thenThrow(new AiQuotaExceededException("Daily AI query quota (200) exceeded"));
+        when(ai.generateQuery(eq("example"), eq("sample"), eq(fieldMap), eq("disabled")))
+                .thenThrow(new AiDisabledException("AI query helper is disabled"));
+        when(ai.generateQuery(eq("example"), eq("sample"), eq(fieldMap), eq("bad-ai")))
+                .thenThrow(new AiQueryException("AI referenced unknown field: bogus"));
+
+        try (DataApeServer server = new DataApeServer(new DataApeServer.ConfigUtil(config), mongo, ai)) {
+            int port = server.start(0);
+            HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+
+            HttpResponse<String> unauthenticated = request(client, port, "POST",
+                    "/ai/query/example/sample", "{\"prompt\":\"find AAP\"}");
+            assertEquals(401, unauthenticated.statusCode());
+            verify(ai, never()).generateQuery(anyString(), anyString(), anyMap(), anyString());
+
+            HttpResponse<String> connected = request(client, port, "POST",
+                    "/connect", "{\"cstr\":\"mongodb://host/example\"}");
+            assertEquals(200, connected.statusCode());
+            assertTrue(new ObjectMapper().readTree(connected.body()).get("aiEnabled").asBoolean());
+
+            HttpResponse<String> ok = request(client, port, "POST",
+                    "/ai/query/example/sample", "{\"prompt\":\"find AAP\"}");
+            assertEquals(200, ok.statusCode());
+            JsonNode okJson = new ObjectMapper().readTree(ok.body());
+            assertEquals("AAP", okJson.get("select").get(0).get("val").asText());
+            assertFalse(okJson.get("select").get(1).has("val"));
+            assertEquals("-1", okJson.get("sort").get(0).get("dir").asText());
+            assertEquals("Filter symbol = AAP where price exists", okJson.get("explanation").asText());
+
+            assertEquals(429, request(client, port, "POST",
+                    "/ai/query/example/sample", "{\"prompt\":\"quota\"}").statusCode());
+            assertEquals(503, request(client, port, "POST",
+                    "/ai/query/example/sample", "{\"prompt\":\"disabled\"}").statusCode());
+            assertEquals(502, request(client, port, "POST",
+                    "/ai/query/example/sample", "{\"prompt\":\"bad-ai\"}").statusCode());
+            assertEquals(400, request(client, port, "POST",
+                    "/ai/query/example/sample", "{}").statusCode());
         }
     }
 

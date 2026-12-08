@@ -24,6 +24,7 @@
     isTopVisible: true,
     db: null,
     writeToken: null,
+    aiEnabled: false,
     decimalDigits: 2,
     _decimalsCustomized: false,
     _loadingCount: 0,
@@ -281,6 +282,7 @@
         }, 'Error Connecting');
 
         this.writeToken = resp.writeToken || null;
+        this.aiEnabled = !!resp.aiEnabled;
         this.db = {
           dbName: resp.dbName,
           tables: resp.tables || [],
@@ -306,6 +308,7 @@
         this.log(e);
         this.db = null;
         this.writeToken = null;
+        this.aiEnabled = false;
         this.isTopVisible = true;
         return null;
       } finally {
@@ -326,6 +329,7 @@
         throw new Error('Database disconnect was not confirmed');
       }
       this.writeToken = null;
+      this.aiEnabled = false;
       this.db = null;
       this.data = null;
       this.displayMap = {};
@@ -351,6 +355,7 @@
           {},
           'Error getting Tables'
         );
+        this.aiEnabled = !!resp.aiEnabled;
         this.db = {
           dbName: resp.dbName,
           tables: resp.tables || [],
@@ -439,6 +444,26 @@
 
         this.updateBrowserUrl();
         return this.data;
+      } catch (e) {
+        this.log(e);
+        return null;
+      } finally {
+        this.endLoading();
+      }
+    },
+
+    async generateAiQuery(dbName, tableName, prompt) {
+      this.beginLoading();
+      try {
+        return await this.requestJson(
+          `/ai/query/${encodeURIComponent(dbName)}/${encodeURIComponent(tableName)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt })
+          },
+          'Error generating AI query'
+        );
       } catch (e) {
         this.log(e);
         return null;

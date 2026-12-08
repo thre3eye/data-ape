@@ -10,9 +10,10 @@ This is not ready for exposure to untrusted users. Writes are disabled by defaul
 
 | Component | Responsibility |
 | :--- | :--- |
-| `DataApeServer` | Javalin routes, static-file configuration, HTTP sessions, configuration reload and shutdown. |
+| `DataApeServer` | Javalin routes, JavalinVue UI serving, static-file configuration, HTTP sessions, configuration reload and shutdown. |
 | `MongoDriver` | One MongoDB client and metadata cache per session, connection discovery, filtered reads, guarded replacements, transactional archival deletes, expiration and cleanup. |
 | `JsonHelper` | Validates legacy selection, sorting and pagination; converts supported predicates to BSON. |
+| `AiQueryService` | Optional Gemini Flash-Lite REST client translating plain-English prompts into validated `select`/`sort` clauses using only collection `fieldMap` metadata (no row data). |
 
 The service targets Java 25 and uses Javalin 7.2.4 (with `JavalinVuePlugin` and `org.webjars.npm:vue:3.5.45`), MongoDB sync driver 5.14.0, Jackson 2.22.3, Commons Configuration 2.15.1 with Commons BeanUtils 1.11.0 for properties-file loading, and Logback 1.6.6. The direct driver dependency pins the server's MongoDB version; the resolved driver, core and BSON artifacts must remain version-aligned. `JsonHelper` builds every predicate with the driver's `Filters`; text predicates quote user input with `Pattern.quote` and match case-insensitively. The server creates its MongoDB clients directly. The UI is served directly at `GET /` from classpath `vue/` and `static/` resources (plus a self-unregistering `GET /ngsw-worker.js` shim to clear legacy Angular service workers); optional table presets load from `/config/da-config.<db>.json` with fallback to `/config/da-config.json`.
 
@@ -32,6 +33,7 @@ The server has no AlphaTrade build or runtime dependency; all dependencies resol
 * The server binds to `127.0.0.1` by default. `server.bind.host` can explicitly override that address; the container configuration uses `0.0.0.0` to accept Docker-published traffic. Loopback alone is not authentication.
 * `mongo.allowed.hosts` must list every exact URI seed host and port. It is not a security boundary against DNS rebinding or replica-set discovery of other hosts; enforce egress independently and do not assume it authorizes a user or database.
 * Invalid filters are rejected rather than ignored. Pages are one-based, page size is limited to 200, and offsets must fit the MongoDB driver's integer API. `querySize=-1` means counting was disabled; `dataSize` reflects the fetched rows. Counts and reads are separate operations, not an atomic snapshot.
+* Optional AI query helper (`POST /ai/query/{database}/{table}`): disabled by default (`ai.query.enabled=false`). When enabled with a Gemini API key (loaded from `ai.secrets.file` or `DA_GEMINI_API_KEY` and sent via `X-goog-api-key`), it sends only the collection name, sampled `fieldMap`, current timestamp, optional database/table `"aiHints"` from `da-config.<db>.json` / `da-config.json` (capped at 2000 characters), and prompt to Gemini, validates the returned clauses against `fieldMap` and `JsonHelper`, enforces a daily cap (`ai.query.maxDailyCalls`), and populates the UI filter/sort controls for manual review without auto-executing.
 * Per-session locks protect clients from reconnect or expiry during reads. A candidate replaces an existing client only after discovery succeeds. These safeguards do not replace authentication or MongoDB role restrictions.
 
 ## Configuration and running
@@ -50,7 +52,7 @@ dataape.write.enabled=false
 dataape.write.origin=http://localhost:4200
 ```
 
-Only use explicitly approved isolated targets. Optional `server.config.files`/`server.config.path` configure the external static directory and hosted path (`/config`) for `da-config.<db>.json` / `da-config.json` UI presets. Keep credentials out of configuration committed to source control.
+Only use explicitly approved isolated targets. Optional `server.config.files`/`server.config.path` configure the external static directory (in containers, `/docker-data/data-ape/config/web`) and hosted path (`/config`) for `da-config.<db>.json` / `da-config.json` UI presets. Both database entries (`database[].aiHints`) and table entries (`database[].tables[].aiHints`) may define an optional `"aiHints"` string appended to the AI query helper's system instruction. Keep credentials out of configuration committed to source control.
 
 The main class is `com.isoplane.dataape.ng.DataApeServer`. Maven's ordinary package output is a thin JAR, not a self-contained executable distribution; running it requires its runtime dependencies on the classpath.
 

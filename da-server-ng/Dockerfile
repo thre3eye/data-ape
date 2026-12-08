@@ -4,7 +4,7 @@ WORKDIR /app
 COPY da-server-ng/target/classes/ /app/classes/
 COPY da-server-ng/target/dependency/ /app/lib/
 COPY da-server-ng/container.properties /app/container.properties
-RUN mkdir -p /docker-data/data-ape/web_config
+RUN mkdir -p /docker-data/data-ape/config/web
 
 USER 10001:10001
 EXPOSE 4100

@@ -224,6 +224,37 @@ public class MongoDriver implements AutoCloseable {
     }
 
     /**
+     * Returns sampled field names and BSON types for a collection, reusing or populating
+     * the session-scoped table cache.
+     *
+     * @param sessionId session owning the client
+     * @param database database name
+     * @param table collection name
+     * @return unmodifiable sorted map of field names to BSON type names
+     */
+    public Map<String, String> getFieldMap(String sessionId, String database, String table) {
+        if (table == null || table.isBlank()) {
+            throw new IllegalArgumentException("Table name is required");
+        }
+        Session session = session(sessionId);
+        synchronized (session) {
+            MongoClient client = clientForDatabase(session, database);
+            Table metadata = tableMetadata(session, client, database, table);
+            return Collections.unmodifiableMap(new TreeMap<>(metadata.fieldMap));
+        }
+    }
+
+    private Table tableMetadata(Session session, MongoClient client, String database, String table) {
+        Map<String, Table> tables = session.tables.computeIfAbsent(database, key -> new HashMap<>());
+        Table metadata = tables.get(table);
+        if (metadata == null) {
+            metadata = describe(client, database, table).tables.iterator().next();
+            tables.put(table, metadata);
+        }
+        return metadata;
+    }
+
+    /**
      * Reads a filtered page using the legacy column-oriented response structure.
      * The filter is always applied even when no documents match or counting is disabled.
      *
@@ -238,12 +269,7 @@ public class MongoDriver implements AutoCloseable {
         Session session = session(sessionId);
         synchronized (session) {
             MongoClient client = clientForDatabase(session, database);
-            Map<String, Table> tables = session.tables.computeIfAbsent(database, key -> new HashMap<>());
-            Table metadata = tables.get(table);
-            if (metadata == null) {
-                metadata = describe(client, database, table).tables.iterator().next();
-                tables.put(table, metadata);
-            }
+            Table metadata = tableMetadata(session, client, database, table);
             var collection = client.getDatabase(database).getCollection(table);
             Page page = readPage(collection, metadata.fieldMap, query);
             Map<String, Object> result = new HashMap<>();

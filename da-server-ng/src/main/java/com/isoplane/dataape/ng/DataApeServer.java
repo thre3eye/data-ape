@@ -21,6 +21,9 @@ import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.isoplane.dataape.ng.AiQueryService.AiDisabledException;
+import com.isoplane.dataape.ng.AiQueryService.AiQueryException;
+import com.isoplane.dataape.ng.AiQueryService.AiQuotaExceededException;
 import com.isoplane.dataape.ng.MongoDriver.DAArchiveException;
 import com.isoplane.dataape.ng.MongoDriver.DADatabaseConnectionException;
 import com.mongodb.MongoException;
@@ -42,6 +45,7 @@ public class DataApeServer implements AutoCloseable {
     private static final ObjectMapper JSON = new ObjectMapper();
     private final ConfigUtil config;
     private final MongoDriver mongo;
+    private final AiQueryService aiQueryService;
     private Javalin server;
 
     /**
@@ -54,8 +58,13 @@ public class DataApeServer implements AutoCloseable {
     }
 
     DataApeServer(ConfigUtil config, MongoDriver mongo) {
+        this(config, mongo, new AiQueryService(config::config));
+    }
+
+    DataApeServer(ConfigUtil config, MongoDriver mongo, AiQueryService aiQueryService) {
         this.config = config;
         this.mongo = mongo;
+        this.aiQueryService = aiQueryService;
     }
 
     /**
@@ -146,10 +155,19 @@ public class DataApeServer implements AutoCloseable {
             });
             cfg.routes.put("/save/{database}/{table}", this::save);
             cfg.routes.delete("/delete/{database}/{table}/{id}", this::delete);
+            cfg.routes.post("/ai/query/{database}/{table}", this::aiQuery);
             cfg.routes.exception(IllegalArgumentException.class, (ex, ctx) ->
                     ctx.status(400).json(Map.of("msg", ex.getMessage(), "id", 0)));
             cfg.routes.exception(DADatabaseConnectionException.class, (ex, ctx) ->
                     ctx.status(401).json(Map.of("msg", "DB not connected", "id", -1)));
+            cfg.routes.exception(AiDisabledException.class, (ex, ctx) ->
+                    ctx.status(503).json(Map.of("msg", ex.getMessage(), "id", 0)));
+            cfg.routes.exception(AiQuotaExceededException.class, (ex, ctx) ->
+                    ctx.status(429).json(Map.of("msg", ex.getMessage(), "id", 0)));
+            cfg.routes.exception(AiQueryException.class, (ex, ctx) -> {
+                LOG.warn("AI query failed: {}", ex.getMessage());
+                ctx.status(502).json(Map.of("msg", ex.getMessage(), "id", 0));
+            });
             cfg.routes.exception(DAArchiveException.class, (ex, ctx) -> {
                 LOG.warn("Archive/delete failed: {}", ex.getMessage());
                 ctx.status(503).json(Map.of("msg", ex.getMessage(), "id", 0));
@@ -227,7 +245,30 @@ public class DataApeServer implements AutoCloseable {
         response.put("dbName", db.name);
         response.put("tables", db.tables);
         response.put("decimaldigits", config.config().getInt("ui.decimaldigits", 2));
+        response.put("aiEnabled", aiQueryService.isEnabled());
         return response;
+    }
+
+    private void aiQuery(Context ctx) {
+        if (ctx.contentType() == null || !ctx.contentType().toLowerCase(java.util.Locale.ROOT)
+                .startsWith("application/json")) {
+            throw new IllegalArgumentException("JSON content type required");
+        }
+        final JsonNode body;
+        try {
+            body = JSON.readTree(ctx.body());
+        } catch (JsonProcessingException ex) {
+            throw new IllegalArgumentException("Invalid JSON body");
+        }
+        JsonNode promptNode = body == null ? null : body.get("prompt");
+        if (promptNode == null || !promptNode.isTextual()) {
+            throw new IllegalArgumentException("Query prompt is required");
+        }
+        String database = ctx.pathParam("database");
+        String table = ctx.pathParam("table");
+        Map<String, String> fieldMap = mongo.getFieldMap(sessionId(ctx), database, table);
+        AiQueryService.AiQueryResult result = aiQueryService.generateQuery(database, table, fieldMap, promptNode.textValue());
+        ctx.json(result);
     }
 
     private void disconnect(Context ctx) {

@@ -1,5 +1,5 @@
 <template id="da-header">
-  <div class="da-header-content" :class="isSlim ? 'da-header-slim' : 'da-header-tall'">
+  <div class="da-header-content" :class="(isSlim && !aiOpen) ? 'da-header-slim' : 'da-header-tall'">
     <div v-if="data && data.table" class="da-header-selection">
       <div class="da-header-table-lbl" style="grid-row: 1;">Table:</div>
       <div class="da-header-table-val" style="grid-row: 1;" :title="data.table">{{ data.table }}</div>
@@ -66,12 +66,31 @@
       <div class="da-header-submit-btn">
         <button type="button" class="da-btn da-header-action-btn" @click="submit" title="Execute query...">&#8658;</button>
       </div>
+      <div v-if="store.aiEnabled" class="da-header-ai-btn">
+        <button type="button" class="da-btn da-header-action-btn da-header-ai-toggle"
+          :class="{ 'da-header-ai-active': aiOpen }"
+          @click="toggleAi" title="AI query helper">AI</button>
+      </div>
 
       <div v-if="select.length > 1 || sort.length > 1 || queryStr || sortStr" class="da-header-panel-btn">
         <button type="button" class="da-btn da-header-action-btn" @click="isSlim = !isSlim"
           :title="(isSlim ? 'Expand' : 'Collapse') + ' panel...'">
           {{ isSlim ? '&#9660;' : '&#9650;' }}
         </button>
+      </div>
+
+      <div v-if="store.aiEnabled && aiOpen" class="da-header-ai-row">
+        <span class="da-header-ai-lbl">AI:</span>
+        <input ref="aiInput" type="text" class="da-header-ai-inp" v-model="aiPrompt"
+          placeholder="Describe query in plain English..."
+          spellcheck="true" maxlength="500"
+          :disabled="store.isLoading"
+          @keyup.enter="generateAi" @keyup.escape="closeAi" />
+        <button type="button" class="da-btn da-header-ai-submit"
+          :disabled="store.isLoading || !aiPrompt.trim()"
+          @click="generateAi">Generate</button>
+        <button type="button" class="da-btn da-header-ai-close" title="Close AI helper"
+          @click="closeAi">&#10005;</button>
       </div>
 
       <div v-if="queryStr || sortStr" class="da-header-query" @click="copyQuery" title="Click to copy MQL">
@@ -100,6 +119,8 @@ app.component("da-header", {
     select: [{ key: "__all__", op: "eq", val: "" }],
     sort: [{ key: "__none__", dir: "1" }],
     isSlim: true,
+    aiOpen: false,
+    aiPrompt: "",
     queryStr: undefined,
     sortStr: undefined,
     findOperators: [
@@ -271,6 +292,8 @@ app.component("da-header", {
               if (!Number.isNaN(num)) {
                 copy.val = num;
               }
+            } else if (type === "bool" && (copy.val === "true" || copy.val === "false")) {
+              copy.val = copy.val === "true";
             }
             select.push(copy);
           }
@@ -296,6 +319,47 @@ app.component("da-header", {
 
       params.page = 1;
       this.store.getTableData(this.data.db, this.data.table, params);
+    },
+    toggleAi() {
+      this.aiOpen = !this.aiOpen;
+      if (this.aiOpen) {
+        this.$nextTick(() => {
+          if (this.$refs.aiInput) {
+            this.$refs.aiInput.focus();
+          }
+        });
+      }
+    },
+    closeAi() {
+      this.aiOpen = false;
+    },
+    async generateAi() {
+      if (!this.data || !this.data.table || this.store.isLoading) {
+        return;
+      }
+      const prompt = (this.aiPrompt || "").trim();
+      if (!prompt) {
+        return;
+      }
+      const res = await this.store.generateAiQuery(this.data.db, this.data.table, prompt);
+      if (!res) {
+        return;
+      }
+      const hasSelect = Array.isArray(res.select) && res.select.length > 0;
+      this.select = hasSelect
+        ? res.select.map(s => ({
+            key: s.key,
+            op: s.op,
+            val: s.val != null ? String(s.val) : ""
+          }))
+        : this.resetSelect();
+      const hasSort = Array.isArray(res.sort) && res.sort.length > 0;
+      this.sort = hasSort
+        ? res.sort.map(s => ({ key: s.key, dir: String(s.dir) }))
+        : this.resetSort();
+      this.generateQuery();
+      this.isSlim = this.select.length <= 1 && this.sort.length <= 1 && !this.queryStr && !this.sortStr;
+      this.store.publishMessage(res.explanation || "AI query generated; review and execute", "default");
     }
   }
 });
@@ -320,7 +384,7 @@ app.component("da-header", {
 .da-header-selection {
   width: 100%;
   display: grid;
-  grid-template-columns: auto auto auto auto auto auto auto auto auto auto auto auto auto auto 20pt 20pt 1fr 40pt;
+  grid-template-columns: auto auto auto auto auto auto auto auto auto auto auto auto auto auto 20pt 20pt auto 1fr 40pt;
   column-gap: 5pt;
   row-gap: 3pt;
   padding: 4pt 0;
@@ -447,6 +511,61 @@ app.component("da-header", {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.da-header-ai-btn {
+  grid-column: 17;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.da-header-ai-toggle {
+  width: 22pt;
+  font-size: 9pt;
+  font-weight: bold;
+}
+
+.da-header-ai-active {
+  border-color: var(--da-highlight-strong);
+  background-color: var(--da-highlight);
+}
+
+.da-header-ai-row {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6pt;
+  padding: 2pt 0;
+  border-top: 1px solid var(--da-border);
+}
+
+.da-header-ai-lbl {
+  font-weight: bold;
+  flex: 0 0 auto;
+}
+
+.da-header-ai-inp {
+  flex: 1 1 auto;
+  min-width: 140pt;
+  padding: 1pt 5pt;
+  border: 1pt solid var(--da-border);
+  border-radius: 3pt;
+}
+
+.da-header-ai-submit {
+  padding: 1pt 8pt;
+  height: 18pt;
+  font-size: 10pt;
+  flex: 0 0 auto;
+}
+
+.da-header-ai-close {
+  width: 18pt;
+  height: 18pt;
+  font-size: 10pt;
+  flex: 0 0 auto;
 }
 
 .da-header-panel-btn {
