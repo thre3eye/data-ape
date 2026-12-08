@@ -28,6 +28,8 @@ import org.bson.json.JsonMode;
 import org.bson.json.JsonParseException;
 import org.bson.json.JsonWriterSettings;
 import org.bson.types.ObjectId;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.isoplane.dataape.ng.JsonHelper.ReadQuery;
 import com.mongodb.ConnectionString;
@@ -48,6 +50,7 @@ import com.mongodb.client.model.DeleteOptions;
  * another request is using it, without serializing unrelated sessions.
  */
 public class MongoDriver implements AutoCloseable {
+    private static final Logger LOG = LoggerFactory.getLogger(MongoDriver.class);
     private final Supplier<Configuration> config;
     private final Function<ConnectionString, MongoClient> clientFactory;
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
@@ -100,6 +103,7 @@ public class MongoDriver implements AutoCloseable {
                 }
                 MongoClient old = session.client;
                 session.client = candidate;
+                session.database = uri.getDatabase();
                 session.tables.clear();
                 session.tables.put(uri.getDatabase(), tableMap(description));
                 installed = true;
@@ -166,7 +170,7 @@ public class MongoDriver implements AutoCloseable {
     public DbDescription getTables(String sessionId, String database) {
         Session session = session(sessionId);
         synchronized (session) {
-            MongoClient client = client(session);
+            MongoClient client = clientForDatabase(session, database);
             DbDescription result = describe(client, database, null);
             session.tables.put(database, tableMap(result));
             return result;
@@ -233,7 +237,7 @@ public class MongoDriver implements AutoCloseable {
         ReadQuery query = JsonHelper.parseQuery(params);
         Session session = session(sessionId);
         synchronized (session) {
-            MongoClient client = client(session);
+            MongoClient client = clientForDatabase(session, database);
             Map<String, Table> tables = session.tables.computeIfAbsent(database, key -> new HashMap<>());
             Table metadata = tables.get(table);
             if (metadata == null) {
@@ -305,7 +309,7 @@ public class MongoDriver implements AutoCloseable {
         requireDocumentId(id);
         Session session = session(sessionId);
         synchronized (session) {
-            Document document = client(session).getDatabase(database).getCollection(table)
+            Document document = clientForDatabase(session, database).getDatabase(database).getCollection(table)
                     .find(Filters.eq("_id", id)).first();
             if (document == null) {
                 return null;
@@ -343,7 +347,7 @@ public class MongoDriver implements AutoCloseable {
         var unchanged = unchangedDocument(original);
         Session session = session(sessionId);
         synchronized (session) {
-            return client(session).getDatabase(database).getCollection(table)
+            return clientForDatabase(session, database).getDatabase(database).getCollection(table)
                     .replaceOne(Filters.and(Filters.eq("_id", id), unchanged), replacement)
                     .getMatchedCount() == 1;
         }
@@ -374,7 +378,7 @@ public class MongoDriver implements AutoCloseable {
         }
         Session session = session(sessionId);
         synchronized (session) {
-            MongoClient client = client(session);
+            MongoClient client = clientForDatabase(session, database);
             var db = client.getDatabase(database);
             String mode = System.getProperty("dataape.delete.mode",
                     settings.getString("dataape.delete.mode", "transactional"));
@@ -529,6 +533,15 @@ public class MongoDriver implements AutoCloseable {
         return session.client;
     }
 
+    private static MongoClient clientForDatabase(Session session, String database) {
+        MongoClient client = client(session);
+        if (database == null || !database.equals(session.database)) {
+            LOG.warn("Rejected MongoDB request for database outside connected session");
+            throw new IllegalArgumentException("Database does not match connected session");
+        }
+        return client;
+    }
+
     /**
      * Removes a session and closes its client after in-flight operations finish.
      * Marking it closed under the same lock also prevents an in-flight reconnect
@@ -544,6 +557,7 @@ public class MongoDriver implements AutoCloseable {
         synchronized (session) {
             if (!session.closed) {
                 session.closed = true;
+                session.database = null;
                 sessions.remove(sessionId, session);
                 if (session.client != null) {
                     session.client.close();
@@ -558,6 +572,7 @@ public class MongoDriver implements AutoCloseable {
             synchronized (session) {
                 if (!session.closed && session.deadline <= now && sessions.remove(id, session)) {
                     session.closed = true;
+                    session.database = null;
                     if (session.client != null) {
                         session.client.close();
                     }
@@ -582,6 +597,7 @@ public class MongoDriver implements AutoCloseable {
             synchronized (session) {
                 if (!session.closed) {
                     session.closed = true;
+                    session.database = null;
                     if (session.client != null) {
                         session.client.close();
                     }
@@ -594,6 +610,7 @@ public class MongoDriver implements AutoCloseable {
         long deadline;
         boolean closed;
         MongoClient client;
+        String database;
         final Map<String, Map<String, Table>> tables = new HashMap<>();
     }
 

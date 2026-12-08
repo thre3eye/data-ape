@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -107,6 +108,61 @@ class MongoDriverTest {
         }
     }
 
+    @Test
+    void operationsArePinnedToConnectedSessionDatabase() {
+        MongoClient first = client("example");
+        MongoClient second = client("second");
+        AtomicInteger created = new AtomicInteger();
+        var config = new BaseConfiguration();
+        config.setProperty("mongo.allowed.hosts", List.of("127.0.0.1:27017"));
+        config.setProperty("mongo.deleted.prefix", "deleted_");
+
+        try (MongoDriver driver = new MongoDriver(config, uri -> created.getAndIncrement() == 0 ? first : second)) {
+            driver.updateSession("a", Long.MAX_VALUE);
+            assertEquals("example", driver.connect("a", "mongodb://127.0.0.1:27017/example").name);
+
+            assertEquals("Database does not match connected session",
+                    assertThrows(IllegalArgumentException.class, () -> driver.getTables("a", "other")).getMessage());
+            assertEquals("Database does not match connected session",
+                    assertThrows(IllegalArgumentException.class, () -> driver.getTables("a", null)).getMessage());
+            assertEquals("Database does not match connected session",
+                    assertThrows(IllegalArgumentException.class,
+                            () -> driver.getData("a", "other", "sample", Map.of())).getMessage());
+            assertEquals("Database does not match connected session",
+                    assertThrows(IllegalArgumentException.class,
+                            () -> driver.getDocument("a", "other", "sample", "one")).getMessage());
+            assertEquals("Database does not match connected session",
+                    assertThrows(IllegalArgumentException.class,
+                            () -> driver.replaceDocument("a", "other", "sample", "{\"_id\":\"one\"}",
+                                    "{\"_id\":\"one\",\"name\":\"updated\"}"))
+                            .getMessage());
+            assertEquals("Database does not match connected session",
+                    assertThrows(IllegalArgumentException.class,
+                            () -> driver.deleteDocument("a", "other", "sample", "one")).getMessage());
+            verify(first, never()).getDatabase("other");
+
+            assertEquals("second", driver.connect("a", "mongodb://127.0.0.1:27017/second").name);
+            assertEquals("second", driver.getTables("a", "second").name);
+            assertEquals("Database does not match connected session",
+                    assertThrows(IllegalArgumentException.class, () -> driver.getTables("a", "example")).getMessage());
+            assertEquals("Database does not match connected session",
+                    assertThrows(IllegalArgumentException.class,
+                            () -> driver.getData("a", "example", "sample", Map.of())).getMessage());
+            assertEquals("Database does not match connected session",
+                    assertThrows(IllegalArgumentException.class,
+                            () -> driver.getDocument("a", "example", "sample", "one")).getMessage());
+            assertEquals("Database does not match connected session",
+                    assertThrows(IllegalArgumentException.class,
+                            () -> driver.replaceDocument("a", "example", "sample", "{\"_id\":\"one\"}",
+                                    "{\"_id\":\"one\",\"name\":\"updated\"}"))
+                            .getMessage());
+            assertEquals("Database does not match connected session",
+                    assertThrows(IllegalArgumentException.class,
+                            () -> driver.deleteDocument("a", "example", "sample", "one")).getMessage());
+            verify(second, never()).getDatabase("example");
+        }
+    }
+
     private static BaseConfiguration config() {
         var config = new BaseConfiguration();
         config.setProperty("mongo.allowed.hosts", List.of("fixture:27017"));
@@ -114,10 +170,14 @@ class MongoDriverTest {
     }
 
     private static MongoClient client() {
+        return client("example");
+    }
+
+    private static MongoClient client(String database) {
         MongoClient client = mock(MongoClient.class);
         MongoDatabase db = mock(MongoDatabase.class);
         ListCollectionNamesIterable names = mock(ListCollectionNamesIterable.class);
-        when(client.getDatabase("example")).thenReturn(db);
+        when(client.getDatabase(database)).thenReturn(db);
         when(db.listCollectionNames()).thenReturn(names);
         when(names.into(any())).thenAnswer(invocation -> invocation.getArgument(0));
         return client;

@@ -214,6 +214,7 @@ public class DataApeServer implements AutoCloseable {
         // A non-simple header requires same-origin browser access or a successful
         // CORS preflight; this server does not grant cross-origin access.
         if (!"1".equals(ctx.header("X-Data-Ape-Disconnect"))) {
+            LOG.warn("Rejected disconnect request: missing or invalid X-Data-Ape-Disconnect header");
             ctx.status(403).json(Map.of("msg", "Disconnect authorization failed", "id", 0));
             return;
         }
@@ -270,6 +271,7 @@ public class DataApeServer implements AutoCloseable {
 
     private boolean authorizeWrite(Context ctx) {
         if (!writesEnabled()) {
+            LOG.warn("Rejected {} request: server is read-only", ctx.method());
             ctx.status(403).json(Map.of("msg", "Server is read-only", "id", 0));
             return false;
         }
@@ -281,6 +283,7 @@ public class DataApeServer implements AutoCloseable {
                 || !(expected instanceof String token) || supplied == null
                 || !MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8),
                         supplied.getBytes(StandardCharsets.UTF_8))) {
+            LOG.warn("Rejected {} request: origin or CSRF token validation failed", ctx.method());
             ctx.status(403).json(Map.of("msg", "Write authorization failed", "id", 0));
             return false;
         }

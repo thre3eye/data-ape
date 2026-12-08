@@ -31,7 +31,7 @@ export class DaFooterComponent implements OnInit {
       this.data = data_;
 
       this.page = data_.page;
-      this.pageCount = Math.round(data_.querySize / data_.pageSize);
+      this.pageCount = Math.max(1, Math.ceil(data_.querySize / data_.pageSize));
       this.pageSize = data_.pageSize;
       this.decimals = this.mongoDb.getDecimalDigits();
     });

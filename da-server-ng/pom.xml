@@ -11,7 +11,7 @@
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <maven.compiler.release>25</maven.compiler.release>
     <mongodb.version>5.14.0</mongodb.version>
-    <jackson.version>2.19.4</jackson.version>
+    <jackson.version>2.22.3</jackson.version>
     <javalin.version>7.2.4</javalin.version>
     <junit.version>5.14.4</junit.version>
     <mockito.version>5.24.0</mockito.version>
