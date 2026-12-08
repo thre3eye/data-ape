@@ -2,7 +2,7 @@
 
 ## Status and motivation
 
-`da-server-ng` is the Data-Ape backend, intended for development and the explicitly approved LAN deployment. It retains the legacy read response shapes while fixing the unfiltered-page bug. Its frontend is `da-frontend-ng`; the legacy modules remain available in Git history.
+`da-server-ng` is the Data-Ape server and embedded JavalinVue (Vue 3) web UI, intended for development and the explicitly approved LAN deployment. It retains the legacy read response shapes while fixing the unfiltered-page bug. The retired Angular frontend (`da-frontend-ng`) and legacy modules remain available in Git history.
 
 This is not ready for exposure to untrusted users. Writes are disabled by default but enabled explicitly in the LAN Compose deployment. Application-level authentication, TLS, effective network egress enforcement, and production deployment controls remain open.
 
@@ -14,7 +14,7 @@ This is not ready for exposure to untrusted users. Writes are disabled by defaul
 | `MongoDriver` | One MongoDB client and metadata cache per session, connection discovery, filtered reads, guarded replacements, transactional archival deletes, expiration and cleanup. |
 | `JsonHelper` | Validates legacy selection, sorting and pagination; converts supported predicates to BSON. |
 
-The service targets Java 25 and uses Javalin 7.2.4, MongoDB sync driver 5.14.0, Jackson 2.22.3, Commons Configuration 2.15.1 with Commons BeanUtils 1.11.0 for properties-file loading, and Logback 1.6.6. The direct driver dependency pins the server's MongoDB version; the resolved driver, core and BSON artifacts must remain version-aligned. `JsonHelper` builds every predicate with the driver's `Filters`; text predicates quote user input with `Pattern.quote` and match case-insensitively. The server creates its MongoDB clients directly.
+The service targets Java 25 and uses Javalin 7.2.4 (with `JavalinVuePlugin` and `org.webjars.npm:vue:3.5.45`), MongoDB sync driver 5.14.0, Jackson 2.22.3, Commons Configuration 2.15.1 with Commons BeanUtils 1.11.0 for properties-file loading, and Logback 1.6.6. The direct driver dependency pins the server's MongoDB version; the resolved driver, core and BSON artifacts must remain version-aligned. `JsonHelper` builds every predicate with the driver's `Filters`; text predicates quote user input with `Pattern.quote` and match case-insensitively. The server creates its MongoDB clients directly. The UI is served directly at `GET /` from classpath `vue/` and `static/` resources (plus a self-unregistering `GET /ngsw-worker.js` shim to clear legacy Angular service workers); optional table presets load from `/config/da-config.<db>.json` with fallback to `/config/da-config.json`.
 
 The server has no AlphaTrade build or runtime dependency; all dependencies resolve from Maven Central. No Kafka or AlphaTrade services are required.
 
@@ -50,7 +50,7 @@ dataape.write.enabled=false
 dataape.write.origin=http://localhost:4200
 ```
 
-Only use explicitly approved isolated targets. Optional `server.static.files`/`server.static.path` and `server.config.files`/`server.config.path` configure external static directories and their hosted paths. Keep credentials out of configuration committed to source control.
+Only use explicitly approved isolated targets. Optional `server.config.files`/`server.config.path` configure the external static directory and hosted path (`/config`) for `da-config.<db>.json` / `da-config.json` UI presets. Keep credentials out of configuration committed to source control.
 
 The main class is `com.isoplane.dataape.ng.DataApeServer`. Maven's ordinary package output is a thin JAR, not a self-contained executable distribution; running it requires its runtime dependencies on the classpath.
 
@@ -58,17 +58,16 @@ For the VS Code launch configuration, copy `dev.properties.example` to `.local/s
 
 ## Container
 
-Build the frontend and backend, copy runtime dependencies, then build the image from the Data-Ape repository root:
+Build the server (including the embedded JavalinVue UI), copy runtime dependencies, then build the image from the Data-Ape repository root:
 
 ```bash
-cd da-frontend-ng && npm ci && npm run build
-cd ../da-server-ng
+cd da-server-ng
 mvn clean package org.apache.maven.plugins:maven-dependency-plugin:3.2.0:copy-dependencies -DincludeScope=runtime
 cd ..
 docker build -f da-server-ng/Dockerfile -t da-server-ng:1.0.0-SNAPSHOT .
 ```
 
-The image includes the NG frontend and the Eclipse Temurin `25.0.5_8` Java 25 runtime. Its command reads the existing legacy properties file first and then `container.properties`, so the image's listener, static-file paths and allowed-target setting take precedence. `JAVA_TOOL_OPTIONS` supplies `da.mongo.allowed.hosts`; the checked-in Compose file sets it to `mongo-db:27017`. It explicitly enables writes with `dataape.write.enabled=true`, sets `dataape.write.origin=http://ape.lan.isoplane.com`, and opts into the non-atomic `dataape.delete.mode=archive-first` for the standalone deployment. These system properties override the corresponding properties-file settings. Set the write flag to `false` and recreate the container to return to read-only mode. Adjust targets and origin without putting credentials in the Compose file. The existing Data-Ape configuration mount is read-only; this does not restrict MongoDB writes. Logs go to container output.
+The image includes the JavalinVue UI (Vue 3 via WebJar) and the Eclipse Temurin `25.0.5_8` Java 25 runtime. Its command reads the existing legacy properties file first and then `container.properties`, so the image's listener, config-file paths and allowed-target setting take precedence. `JAVA_TOOL_OPTIONS` supplies `da.mongo.allowed.hosts`; the checked-in Compose file sets it to `mongo-db:27017`. It explicitly enables writes with `dataape.write.enabled=true`, sets `dataape.write.origin=http://ape.lan.isoplane.com`, and opts into the non-atomic `dataape.delete.mode=archive-first` for the standalone deployment. These system properties override the corresponding properties-file settings. Set the write flag to `false` and recreate the container to return to read-only mode. Adjust targets and origin without putting credentials in the Compose file. The existing Data-Ape configuration mount is read-only; this does not restrict MongoDB writes. Logs go to container output.
 
 The Compose service is capped at 1 GiB. JVM options set the heap to 128 MiB initial / 768 MiB maximum, enable compact object headers, request periodic G1 collection every five minutes, and cap direct memory at 64 MiB. Keep the maximum heap below the container memory limit to leave room for metaspace, thread stacks, direct buffers and other native allocations. Validate any changes against observed workload and container memory, rather than copying the gateway's larger limits.
 

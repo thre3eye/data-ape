@@ -1,0 +1,123 @@
+:root {
+  color-scheme: dark;
+  --da-background: #161c24;
+  --da-text: #c8cfd8;
+  --da-border: #536172;
+  --da-header: #30455a;
+  --da-even: #202a35;
+  --da-odd: #1b242e;
+  --da-highlight: #375d49;
+  --da-highlight-strong: #477a5e;
+  --da-hover: #48515c;
+  --da-control: #25313e;
+  --da-menu: #25313e;
+  --da-menu-hover: #3a4b5c;
+  --da-button-hover: #485a6c;
+  --da-success: #8ed7a7;
+  --da-error: #ff9a9a;
+  --da-warning: #f5c57a;
+  --da-header-height: 26pt;
+  --da-footer-height: 28pt;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --da-background: #fff;
+  --da-text: #333;
+  --da-border: #b4b4b4;
+  --da-header: #9dbbd6;
+  --da-even: #f2f2f2;
+  --da-odd: #ececec;
+  --da-highlight: #e2ffac;
+  --da-highlight-strong: #c4ee76;
+  --da-hover: #ffe389;
+  --da-control: #fff;
+  --da-menu: #fff;
+  --da-menu-hover: #eef;
+  --da-button-hover: #fff3ad;
+  --da-success: #006400;
+  --da-error: #b00020;
+  --da-warning: #805000;
+}
+
+[v-cloak] {
+  display: none !important;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  background: var(--da-background);
+  color: var(--da-text);
+  font-family: "Roboto Mono", monospace;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  max-height: 100vh;
+  min-height: 100vh;
+}
+
+input,
+select,
+textarea,
+button {
+  color: var(--da-text);
+  background-color: var(--da-control);
+  border-color: var(--da-border);
+  font-family: inherit;
+  font-size: inherit;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+  outline: 2px solid #78aee2;
+  outline-offset: 1px;
+}
+
+.da-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1pt solid grey;
+  border-radius: 3pt;
+  background-color: var(--da-control);
+  color: var(--da-text);
+  cursor: pointer;
+  user-select: none;
+  padding: 0;
+}
+
+.da-btn:hover:not(:disabled) {
+  background-color: var(--da-button-hover);
+}
+
+.da-btn:active:not(:disabled) {
+  color: var(--da-error);
+}
+
+.da-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

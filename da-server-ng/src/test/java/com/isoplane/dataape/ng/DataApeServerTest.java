@@ -199,6 +199,38 @@ class DataApeServerTest {
         }
     }
 
+    @Test
+    void servesJavalinVueShellWebJarAssetsAndSelfUnregisteringWorker() throws Exception {
+        var config = new BaseConfiguration();
+        config.setProperty("server.static.files", "/nonexistent-legacy-web-root");
+        config.setProperty("server.static.path", "/");
+        MongoDriver mongo = mock(MongoDriver.class);
+        try (DataApeServer server = new DataApeServer(new DataApeServer.ConfigUtil(config), mongo)) {
+            int port = server.start(0);
+            HttpClient client = HttpClient.newHttpClient();
+
+            HttpResponse<String> index = request(client, port, "GET", "/", "");
+            assertEquals(200, index.statusCode());
+            assertTrue(index.headers().firstValue("Content-Type").orElse("").contains("text/html"));
+            assertTrue(index.body().contains("/webjars/vue/3.5.45/dist/vue.global.prod.js"));
+            assertTrue(index.body().contains("data-ape-app"));
+
+            HttpResponse<String> vueJs = request(client, port, "GET",
+                    "/webjars/vue/3.5.45/dist/vue.global.prod.js", "");
+            assertEquals(200, vueJs.statusCode());
+            assertTrue(vueJs.headers().firstValue("Content-Type").orElse("").contains("javascript"));
+            assertTrue(vueJs.body().length() > 1000);
+
+            HttpResponse<String> worker = request(client, port, "GET", "/ngsw-worker.js", "");
+            assertEquals(200, worker.statusCode());
+            assertTrue(worker.headers().firstValue("Content-Type").orElse("").contains("javascript"));
+            assertTrue(worker.body().contains("unregister()"));
+
+            assertEquals(200, request(client, port, "GET", "/da-theme.css", "").statusCode());
+            assertEquals(200, request(client, port, "GET", "/da-store.js", "").statusCode());
+        }
+    }
+
     private static HttpResponse<String> write(HttpClient client, int port, String body, String origin, String token)
             throws Exception {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/save/example/sample"))

@@ -29,6 +29,8 @@ import io.javalin.Javalin;
 import io.javalin.http.Context;
 import io.javalin.http.staticfiles.Location;
 import io.javalin.json.JavalinJackson;
+import io.javalin.plugin.bundled.JavalinVuePlugin;
+import io.javalin.vue.VueComponent;
 
 /**
  * Legacy-shaped Data-Ape HTTP server with writes disabled by default.
@@ -90,13 +92,31 @@ public class DataApeServer implements AutoCloseable {
         server = Javalin.create(cfg -> {
             cfg.jsonMapper(new JavalinJackson(JSON, false));
             cfg.http.maxRequestSize = 1024 * 1024;
-            addStaticFiles(cfg.staticFiles, "server.static.files", "server.static.path");
+            cfg.staticFiles.enableWebjars();
+            cfg.staticFiles.add("/static", Location.CLASSPATH);
             addStaticFiles(cfg.staticFiles, "server.config.files", "server.config.path");
+            cfg.registerPlugin(new JavalinVuePlugin(vue -> {
+                vue.vueInstanceNameInJs = "app";
+                vue.isDevFunction = ctx -> false;
+                vue.rootDirectory("/vue", Location.CLASSPATH, DataApeServer.class);
+            }));
             cfg.routes.before(this::updateSession);
             cfg.routes.after(ctx -> {
                 ctx.header("Cache-Control", "no-cache, no-store, must-revalidate");
                 ctx.header("Pragma", "no-cache");
                 ctx.header("Expires", "0");
+            });
+            cfg.routes.get("/", new VueComponent("data-ape-app"));
+            cfg.routes.get("/ngsw-worker.js", ctx -> {
+                ctx.contentType("application/javascript; charset=utf-8");
+                ctx.result("""
+                        self.addEventListener('install', () => self.skipWaiting());
+                        self.addEventListener('activate', e => e.waitUntil(
+                          self.registration.unregister()
+                            .then(() => self.clients.matchAll())
+                            .then(cs => cs.forEach(c => c.navigate(c.url)))
+                        ));
+                        """);
             });
             cfg.routes.post("/connect", this::connect);
             cfg.routes.post("/disconnect", this::disconnect);

@@ -8,17 +8,17 @@ Existing tools didn't cut it for our use case of quickly reviewing database cont
 
 This tool is primarily targeting no-sql databases such as (and for now, only) MongoDB with support for filtering and sorting and primitive data types. It should be easy to extend to SQL databases, CSV files or wherever data is stored as long as it can be represented in tabular text. It's great for time series.
 
-Unterlying code is Java for the server and TypeScript/Angular for the web GUI - since these technologies are currently being used in our main projects and skills are readily available. We tried to keep it simple with minimal dependencies (i.e. Angular, but not Angular Material, no Spring, etc). This project supports [VS Code Development Containers](https://code.visualstudio.com/docs/remote/containers).
+Underlying code is Java (Javalin 7) for the server and JavalinVue (Vue 3 via WebJar) for the web GUI — zero Node/npm build toolchain and minimal dependencies. This project supports [VS Code Development Containers](https://code.visualstudio.com/docs/remote/containers).
 
 Please note: This tool may expose your data due to improper configuration or bugs. Use at your own risk!
 
 ### Instructions
 
-Data-Ape currently supports MongoDB. See the [frontend README](da-frontend-ng/README.md) for development and frontend tests and the [server README](da-server-ng/README.md) for configuration, backend tests, container builds, and deployment limitations. The legacy modules are available in Git history.
+Data-Ape currently supports MongoDB. See the [server README](da-server-ng/README.md) for architecture, configuration, tests, container builds, and deployment limitations. The retired Angular (`da-frontend-ng`) and legacy modules remain available in Git history.
 
-The backend requires JDK 25 or later; its dependencies resolve from Maven Central. The development container supplies JDK 25 and Node 16 (the newest Node line supported by Angular 13).
+The application requires JDK 25 or later; all backend and Vue WebJar dependencies resolve from Maven Central (no Node.js or npm required).
 
-For the VS Code server launch configuration, create `.local/`, copy `da-server-ng/dev.properties.example` to `.local/server.properties`, and adjust the allowed MongoDB host. `.local/` is Git-ignored for machine-specific files; keep credentials out of tracked configuration. The frontend development server proxies API requests to the local backend.
+For the VS Code server launch configuration, create `.local/`, copy `da-server-ng/dev.properties.example` to `.local/server.properties`, and adjust the allowed MongoDB host. `.local/` is Git-ignored for machine-specific files; keep credentials out of tracked configuration.
 
 The checked-in [Compose configuration](docker-compose.yml) describes the existing LAN deployment and its external configuration mount. It limits the server container to 1 GiB and configures a 768 MiB Java heap. It enables writes and non-atomic archive-first deletion; read the server README before using it. The application is not suitable for exposure to untrusted users.
 

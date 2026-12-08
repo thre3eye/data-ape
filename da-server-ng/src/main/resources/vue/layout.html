@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="utf-8">
+  <title>DataApe</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🙈</text></svg>">
+  <script>
+    try {
+      if (localStorage.getItem('data-ape-theme') === 'light') {
+        document.documentElement.dataset.theme = 'light';
+      }
+    } catch (e) {
+      // Ignore storage access failures before mount
+    }
+  </script>
+  <link rel="stylesheet" href="/da-theme.css">
+  <script src="/webjars/vue/${vue.version}/dist/vue.global.prod.js"></script>
+  <script>
+    const app = Vue.createApp({});
+  </script>
+  <script src="/da-store.js"></script>
+  @componentRegistration
+</head>
+
+<body>
+  <div id="app" v-cloak>
+    @routeComponent
+  </div>
+  <noscript>Please enable JavaScript to continue using this application.</noscript>
+  <script>
+    app.mount("#app");
+  </script>
+</body>
+
+</html>

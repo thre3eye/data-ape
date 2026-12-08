@@ -13,6 +13,7 @@
     <mongodb.version>5.14.0</mongodb.version>
     <jackson.version>2.22.3</jackson.version>
     <javalin.version>7.2.4</javalin.version>
+    <vue.version>3.5.45</vue.version>
     <junit.version>5.14.4</junit.version>
     <mockito.version>5.24.0</mockito.version>
   </properties>
@@ -32,6 +33,11 @@
       <groupId>io.javalin</groupId>
       <artifactId>javalin</artifactId>
       <version>${javalin.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.webjars.npm</groupId>
+      <artifactId>vue</artifactId>
+      <version>${vue.version}</version>
     </dependency>
     <dependency>
       <groupId>commons-beanutils</groupId>
@@ -63,6 +69,22 @@
   </dependencies>
 
   <build>
+    <resources>
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>true</filtering>
+        <includes>
+          <include>vue/layout.html</include>
+        </includes>
+      </resource>
+      <resource>
+        <directory>src/main/resources</directory>
+        <filtering>false</filtering>
+        <excludes>
+          <exclude>vue/layout.html</exclude>
+        </excludes>
+      </resource>
+    </resources>
     <plugins>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
